@@ -13,6 +13,7 @@ import com.example.ui.components.CreateOrderDialog
 import com.example.ui.components.DashboardTab
 import com.example.ui.screens.*
 import com.example.viewmodel.DashboardViewModel
+import com.example.viewmodel.LoginViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -20,6 +21,7 @@ fun HomeScreen(
     email: String,
     role: String,
     viewModel: DashboardViewModel,
+    loginViewModel: LoginViewModel,
     isDarkMode: Boolean,
     onToggleDarkMode: (Boolean) -> Unit,
     onCerrarSesion: () -> Unit
@@ -35,6 +37,7 @@ fun HomeScreen(
             DashboardTab("Rutas", "Rutas GPS", Icons.Default.Map),
             DashboardTab("Perfil", "Perfil", Icons.Default.Person)
         )
+
         "Supervisor" -> listOf(
             DashboardTab("Resumen", "Dashboard", Icons.Default.PieChart),
             DashboardTab("Métricas", "Métricas", Icons.Default.BarChart),
@@ -42,6 +45,7 @@ fun HomeScreen(
             DashboardTab("Rutas", "Rutas GPS", Icons.Default.Map),
             DashboardTab("Perfil", "Perfil", Icons.Default.Person)
         )
+
         "Vendedor" -> listOf(
             DashboardTab("Resumen", "Dashboard", Icons.Default.PieChart),
             DashboardTab("Métricas", "Métricas", Icons.Default.BarChart),
@@ -49,7 +53,8 @@ fun HomeScreen(
             DashboardTab("Ventas", "Ventas", Icons.Default.AttachMoney),
             DashboardTab("Perfil", "Perfil", Icons.Default.Person)
         )
-        else -> listOf( // Repartidor / Operador
+
+        else -> listOf(
             DashboardTab("Resumen", "Dashboard", Icons.Default.PieChart),
             DashboardTab("Entregas", "Entregas", Icons.Default.LocalShipping),
             DashboardTab("Rutas", "Rutas GPS", Icons.Default.Map),
@@ -80,8 +85,16 @@ fun HomeScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Logística & Ventas", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                        Text("Sesión activa: $role", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "Argentos — Logística & Ventas",
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            "Sesión activa: $role",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 },
                 actions = {
@@ -119,51 +132,107 @@ fun HomeScreen(
                     canSeeFinancials = canSeeFinancials,
                     onCreateOrder = { showOrderDialog = true }
                 )
-                "Métricas" -> MetricsContent(role, orders, deliveries, sales)
+
+                "Métricas" -> MetricsContent(
+                    role = role,
+                    orders = orders,
+                    deliveries = deliveries,
+                    sales = sales,
+                    currentUserLabel = email
+                )
                 "Pedidos" -> OrdersContent(
                     orders = orders,
                     canCreate = canCreateOrder,
+                    canManageOrder = role == "Administrador" || role == "Supervisor",
                     onCreate = { showOrderDialog = true },
+                    onUpdateStatus = { id, status ->
+                        viewModel.actualizarEntrega(
+                            "ENT-${
+                                id.removePrefix("PED-").toIntOrNull()?.plus(1000) ?: id
+                            }", status
+                        )
+                    },
+                    onUpdatePriority = viewModel::actualizarPrioridadPedido,
                     onDelete = viewModel::eliminarPedido,
                     isHistory = false
                 )
+
                 "Directorio" -> DirectoryContent(viewModel.products, viewModel.clients)
                 "Ventas" -> SalesDashboardContent(if (role == "Vendedor") sales.filter { it.seller == "Vendedor Demo" } else sales)
-                "Rutas" -> RoutesContent(routes = if (role == "Repartidor" || role == "Operador") viewModel.routes.filter { it.driver == "Operador Demo" } else viewModel.routes, deliveries = deliveries)
+                "Rutas" -> RoutesContent(
+                    routes = if (role == "Repartidor" || role == "Operador") viewModel.routes.filter { it.driver == "Operador Demo" } else viewModel.routes,
+                    deliveries = deliveries
+                )
+
                 "Entregas" -> DeliveriesContent(
                     deliveries = deliveries,
                     canUpdate = role == "Repartidor" || role == "Operador" || role == "Administrador",
-                    onUpdate = viewModel::actualizarEntrega
+                    canAssignDispatch = role == "Administrador" || role == "Supervisor",
+                    onUpdate = viewModel::actualizarEntrega,
+                    onAssignDispatch = viewModel::asignarDespachoEntrega,
+                    onDelete = viewModel::eliminarEntrega
                 )
-                "Perfil" -> ProfileContent(email, role, isDarkMode, onToggleDarkMode, onLogout = { showLogoutDialog = true }, orders = orders, deliveries = deliveries, sales = sales, onDeleteDelivery = viewModel::eliminarEntrega, onDeleteOrder = viewModel::eliminarPedido)
+
+                "Perfil" -> {
+                    LaunchedEffect(Unit) {
+                        loginViewModel.refrescarUsuariosDesdeServidor()
+                        loginViewModel.cargarPerfilActual()
+                    }
+                    ProfileContent(
+                        email = email,
+                        role = role,
+                        isDarkMode = isDarkMode,
+                        onToggleDarkMode = onToggleDarkMode,
+                        onLogout = { showLogoutDialog = true },
+                        orders = orders,
+                        deliveries = deliveries,
+                        sales = sales,
+                        onDeleteDelivery = viewModel::eliminarEntrega,
+                        onDeleteOrder = viewModel::eliminarPedido,
+                        canAssignRoles = role == "Administrador",
+                        usersWithRoles = loginViewModel.obtenerUsuariosConRoles(),
+                        currentDisplayName = loginViewModel.profileDisplayName,
+                        currentAvatarUri = loginViewModel.profileAvatarUri,
+                        profileMessage = loginViewModel.profileMessage,
+                        profileSuccess = loginViewModel.profileSuccess,
+                        onSaveProfile = loginViewModel::guardarPerfil,
+                        onAssignRole = { targetEmail, newRole ->
+                            val ok = loginViewModel.asignarRolUsuario(targetEmail, newRole)
+                            if (ok) {
+                                viewModel.dismissMessage()
+                            }
+                            ok
+                        }
+                    )
+                }
             }
         }
-    }
 
-    if (showLogoutDialog) {
-        AlertDialog(
-            onDismissRequest = { showLogoutDialog = false },
-            title = { Text("Cerrar Sesión") },
-            text = { Text("¿Estás seguro de que deseas salir de tu cuenta?") },
-            confirmButton = {
-                Button(onClick = {
-                    showLogoutDialog = false
-                    onCerrarSesion()
-                }) { Text("Sí, Salir") }
-            },
-            dismissButton = { TextButton(onClick = { showLogoutDialog = false }) { Text("Cancelar") } }
-        )
-    }
+        if (showLogoutDialog) {
+            AlertDialog(
+                onDismissRequest = { showLogoutDialog = false },
+                title = { Text("Cerrar Sesión") },
+                text = { Text("¿Estás seguro de que deseas salir de tu cuenta?") },
+                confirmButton = {
+                    Button(onClick = {
+                        showLogoutDialog = false
+                        onCerrarSesion()
+                    }) { Text("Sí, Salir") }
+                },
+                dismissButton = { TextButton(onClick = { showLogoutDialog = false }) { Text("Cancelar") } }
+            )
+        }
 
-    if (showOrderDialog) {
-        CreateOrderDialog(
-            products = viewModel.products,
-            clients = viewModel.clients,
-            onDismiss = { showOrderDialog = false },
-            onCreate = { client, product, quantity, priority ->
-                viewModel.crearPedido(client, product, quantity, priority)
-                showOrderDialog = false
-            }
-        )
+        if (showOrderDialog) {
+            CreateOrderDialog(
+                products = viewModel.products,
+                clients = viewModel.clients,
+                onDismiss = { showOrderDialog = false },
+                onCreate = { client, product, quantity, priority ->
+                    viewModel.crearPedido(client, product, quantity, priority)
+                    showOrderDialog = false
+                }
+            )
+        }
     }
 }

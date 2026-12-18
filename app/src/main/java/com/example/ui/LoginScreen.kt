@@ -40,7 +40,6 @@ import com.google.android.gms.common.api.ApiException
 fun LoginScreen(viewModel: LoginViewModel, onLoginSuccess: () -> Unit) {
     val context = LocalContext.current
 
-    // Launcher oficial de Google Play Services para inicio de sesión nativo
     val googleSignInLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -94,7 +93,6 @@ fun LoginScreen(viewModel: LoginViewModel, onLoginSuccess: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Badge Acceso Seguro
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = StatusGreen.copy(alpha = 0.15f),
@@ -123,7 +121,25 @@ fun LoginScreen(viewModel: LoginViewModel, onLoginSuccess: () -> Unit) {
                 textAlign = TextAlign.Center
             )
 
-            // Selector de Modo: Iniciar Sesión / Registrarse
+            if (viewModel.rememberMe && viewModel.email.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (viewModel.rememberedRole.isNotBlank()) {
+                            "Sesión recordada: ${viewModel.email} (${viewModel.rememberedRole})"
+                        } else {
+                            "Cuenta recordada: ${viewModel.email}"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -144,7 +160,6 @@ fun LoginScreen(viewModel: LoginViewModel, onLoginSuccess: () -> Unit) {
                 )
             }
 
-            // Campo: Correo electrónico
             OutlinedTextField(
                 value = viewModel.email,
                 onValueChange = viewModel::onEmailChange,
@@ -158,7 +173,6 @@ fun LoginScreen(viewModel: LoginViewModel, onLoginSuccess: () -> Unit) {
                 shape = RoundedCornerShape(12.dp)
             )
 
-            // Campo: Contraseña
             var passwordVisible by remember { mutableStateOf(false) }
             OutlinedTextField(
                 value = viewModel.password,
@@ -180,7 +194,6 @@ fun LoginScreen(viewModel: LoginViewModel, onLoginSuccess: () -> Unit) {
                 shape = RoundedCornerShape(12.dp)
             )
 
-            // Campo: Confirmar contraseña (modo Registro)
             if (viewModel.isRegisteringMode) {
                 var confirmPasswordVisible by remember { mutableStateOf(false) }
                 OutlinedTextField(
@@ -204,7 +217,6 @@ fun LoginScreen(viewModel: LoginViewModel, onLoginSuccess: () -> Unit) {
                 )
             }
 
-            // Opciones adicionales: Recordarme
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -223,7 +235,6 @@ fun LoginScreen(viewModel: LoginViewModel, onLoginSuccess: () -> Unit) {
                 }
             }
 
-            // Mensaje de Error
             viewModel.msgError?.let {
                 Text(
                     text = it,
@@ -234,7 +245,16 @@ fun LoginScreen(viewModel: LoginViewModel, onLoginSuccess: () -> Unit) {
                 )
             }
 
-            // Botón principal Ingresar al sistema ->
+            viewModel.successMessage?.let {
+                Text(
+                    text = it,
+                    color = StatusGreen,
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
+
             Button(
                 onClick = {
                     if (viewModel.isRegisteringMode) {
@@ -272,7 +292,6 @@ fun LoginScreen(viewModel: LoginViewModel, onLoginSuccess: () -> Unit) {
 
             Spacer(Modifier.height(4.dp))
 
-            // Separador O CONTINUAR CON
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -287,7 +306,6 @@ fun LoginScreen(viewModel: LoginViewModel, onLoginSuccess: () -> Unit) {
                 HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.surfaceVariant)
             }
 
-            // Botón Google
             OutlinedButton(
                 onClick = onGoogleClick,
                 enabled = !viewModel.isBlocked,
@@ -309,7 +327,6 @@ fun LoginScreen(viewModel: LoginViewModel, onLoginSuccess: () -> Unit) {
                 )
             }
 
-            // Cuentas Google guardadas
             if (viewModel.googleAccounts.isNotEmpty()) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -336,7 +353,6 @@ fun LoginScreen(viewModel: LoginViewModel, onLoginSuccess: () -> Unit) {
                 }
             }
 
-            // Alternar Iniciar Sesión / Registro
             TextButton(
                 onClick = viewModel::toggleRegisteringMode,
                 enabled = !viewModel.isBlocked
@@ -349,7 +365,6 @@ fun LoginScreen(viewModel: LoginViewModel, onLoginSuccess: () -> Unit) {
         }
     }
 
-    // Modal de Diálogo Google Identity / Fallback
     if (viewModel.showGoogleFallbackPrompt) {
         GoogleServicesDialog(
             googleAccounts = viewModel.googleAccounts,
@@ -361,7 +376,6 @@ fun LoginScreen(viewModel: LoginViewModel, onLoginSuccess: () -> Unit) {
         )
     }
 
-    // Modal Restablecer Contraseña
     if (viewModel.showForgotPasswordDialog) {
         ForgotPasswordDialog(viewModel = viewModel)
     }

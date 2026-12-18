@@ -40,6 +40,12 @@ interface OperationsDao {
     @Query("UPDATE orders SET isArchived = 1 WHERE id = :orderId")
     suspend fun archiveOrder(orderId: String)
 
+    @Query("UPDATE orders SET priority = :newPriority WHERE id = :orderId")
+    suspend fun updateOrderPriority(orderId: String, newPriority: String)
+
+    @Query("UPDATE deliveries SET driver = :driver, scheduledTime = :scheduledTime, isSyncPending = 1 WHERE id = :deliveryId")
+    suspend fun assignDeliveryDispatch(deliveryId: String, driver: String, scheduledTime: String)
+
     @Query("UPDATE deliveries SET isArchived = 1 WHERE id = :deliveryId")
     suspend fun archiveDelivery(deliveryId: String)
 }

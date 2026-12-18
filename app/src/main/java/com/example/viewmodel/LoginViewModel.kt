@@ -1,227 +1,254 @@
-package com.example.viewmodel
+﻿package com.example.viewmodel
 
 import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.credentials.CredentialManager
-import androidx.credentials.GetCredentialRequest
-import androidx.credentials.CustomCredential
-import androidx.credentials.exceptions.GetCredentialException
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.repository.AuthRepository
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.example.data.repository.AuthRepository
 import kotlinx.coroutines.launch
 
 class LoginViewModel(application: Application) : AndroidViewModel(application) {
-    val authRepository = AuthRepository(application)
+
+    private val authRepository = AuthRepository(application.applicationContext)
 
     var email by mutableStateOf("")
-        private set
     var password by mutableStateOf("")
-        private set
     var confirmPassword by mutableStateOf("")
-        private set
-    var isRegisteringMode by mutableStateOf(false)
-        private set
+    var rememberMe by mutableStateOf(false)
+    var rememberedRole by mutableStateOf("")
+    var rolActivo by mutableStateOf("Vendedor")
 
-    var intentosFallidos by mutableIntStateOf(0)
-        private set
+    var isRegisteringMode by mutableStateOf(false)
     var isBlocked by mutableStateOf(false)
-        private set
+    var failedAttempts by mutableStateOf(0)
+
     var msgError by mutableStateOf<String?>(null)
-        private set
+    var errorMessage by mutableStateOf<String?>(null)
+    var successMessage by mutableStateOf<String?>(null)
     var loginSuccess by mutableStateOf(false)
-        private set
-    var rolActivo by mutableStateOf("")
-        private set
 
     var googleAccounts by mutableStateOf<List<String>>(emptyList())
-        private set
     var showGoogleFallbackPrompt by mutableStateOf(false)
-    var rememberMe by mutableStateOf(false)
+
+    var showForgotPasswordDialog by mutableStateOf(false)
+    var forgotPasswordEmail by mutableStateOf("")
+    var forgotNewPassword by mutableStateOf("")
+    var forgotConfirmPassword by mutableStateOf("")
+    var forgotMessage by mutableStateOf<String?>(null)
+    var forgotSuccess by mutableStateOf(false)
+
+    var profileDisplayName by mutableStateOf("")
+    var profileAvatarUri by mutableStateOf("")
+        private set
+    var profileMessage by mutableStateOf<String?>(null)
+    var profileSuccess by mutableStateOf(false)
+
+    var usuariosSincronizados by mutableStateOf<List<Pair<String, String>>>(emptyList())
         private set
 
     init {
-        actualizarCuentasGoogle()
-        cargarCredencialesGuardadas()
+        val saved = authRepository.obtenerSesionRecordada()
+        if (saved != null) {
+            email = saved.first
+            rolActivo = saved.second
+            rememberedRole = saved.second
+            rememberMe = true
+            loginSuccess = true
+            profileDisplayName = authRepository.obtenerDisplayName(saved.first)
+            profileAvatarUri = authRepository.obtenerAvatarUri(saved.first)
+        }
+        refrescarUsuariosDesdeServidor()
     }
 
-    fun cargarCredencialesGuardadas() {
-        val (savedEmail, savedPassword, savedRemember) = authRepository.obtenerCredencialesGuardadas()
-        if (savedRemember) {
-            email = savedEmail
-            password = savedPassword
-            rememberMe = true
-        } else {
-            rememberMe = false
+    fun refrescarUsuariosDesdeServidor() {
+        viewModelScope.launch {
+            usuariosSincronizados = authRepository.sincronizarUsuariosDesdeApi()
         }
     }
 
-    fun onRememberMeChange(newValue: Boolean) {
-        rememberMe = newValue
+    fun onEmailChange(newValue: String) {
+        email = newValue
+        msgError = null
+        errorMessage = null
     }
 
-    fun onEmailChange(newValue: String) { email = newValue; msgError = null }
-    fun onPasswordChange(newValue: String) { password = newValue; msgError = null }
-    fun onConfirmPasswordChange(newValue: String) { confirmPassword = newValue; msgError = null }
+    fun onPasswordChange(newValue: String) {
+        password = newValue
+        msgError = null
+        errorMessage = null
+    }
+
+    fun onConfirmPasswordChange(newValue: String) {
+        confirmPassword = newValue
+        msgError = null
+        errorMessage = null
+    }
+
+    fun onRememberMeChange(checked: Boolean) {
+        rememberMe = checked
+        if (!checked) {
+            authRepository.limpiarSesionRecordada()
+            rememberedRole = ""
+        }
+    }
 
     fun toggleRegisteringMode() {
         isRegisteringMode = !isRegisteringMode
         password = ""
         confirmPassword = ""
         msgError = null
+        errorMessage = null
+        successMessage = null
     }
 
-    // El botón de inicio de sesión o registro siempre debe estar activo si no está bloqueado por intentos fallidos
-    fun isLoginEnabled(): Boolean = !isBlocked
-
-    fun actualizarCuentasGoogle() {
-        googleAccounts = authRepository.obtenerCuentasGoogleAlmacenadas()
+    fun isLoginEnabled(): Boolean {
+        if (isBlocked) return false
+        if (email.isBlank() || password.isBlank()) return false
+        if (isRegisteringMode && confirmPassword.isBlank()) return false
+        return true
     }
 
     fun iniciarSesion() {
         if (isBlocked) return
-        val trimmedEmail = email.trim()
-        val trimmedPassword = password.trim()
+        msgError = null
+        errorMessage = null
+        successMessage = null
 
-        if (trimmedEmail.isBlank() || trimmedPassword.isBlank()) {
-            msgError = "Por favor ingresa tu correo electrónico y contraseña."
-            return
-        }
-
-        if (!authRepository.userExists(trimmedEmail)) {
-            msgError = "El usuario no está registrado."
-            return
-        }
-
-        if (authRepository.validarCredenciales(trimmedEmail, trimmedPassword)) {
-            msgError = null
-            rolActivo = authRepository.obtenerRol(trimmedEmail)
-            authRepository.guardarCredencialesGuardadas(trimmedEmail, trimmedPassword, rememberMe)
-            loginSuccess = true
-        } else {
-            intentosFallidos++
-            msgError = if (intentosFallidos >= 3) {
-                isBlocked = true
-                "Acceso bloqueado por tres intentos fallidos. Reinicia la app para continuar."
-            } else "Contraseña incorrecta. Intentos restantes: ${3 - intentosFallidos}."
-        }
-    }
-
-    fun registrarUsuario() {
-        if (isBlocked) return
-        val trimmedEmail = email.trim()
-        val trimmedPassword = password.trim()
-        val trimmedConfirm = confirmPassword.trim()
-
-        if (trimmedEmail.isBlank() || trimmedPassword.isBlank() || trimmedConfirm.isBlank()) {
-            msgError = "Por favor completa el correo y ambas contraseñas."
-            return
-        }
-
-        if (!trimmedEmail.contains("@") || !trimmedEmail.contains(".")) {
-            msgError = "Por favor ingresa un correo electrónico válido."
-            return
-        }
-
-        if (trimmedPassword != trimmedConfirm) {
-            msgError = "Las contraseñas no coinciden. Verifica ambas contraseñas."
-            return
-        }
-
-        if (trimmedPassword.length < 4) {
-            msgError = "La contraseña debe tener al menos 4 caracteres."
-            return
-        }
-
-        if (authRepository.userExists(trimmedEmail)) {
-            msgError = "El correo ya está registrado. Utiliza la opción de Iniciar Sesión."
-            return
-        }
-
-        val defaultRole = "Vendedor"
-        val success = authRepository.registrarUsuario(trimmedEmail, trimmedPassword, defaultRole)
-        if (success) {
-            msgError = null
-            rolActivo = defaultRole
-            authRepository.guardarCredencialesGuardadas(trimmedEmail, trimmedPassword, rememberMe)
-            loginSuccess = true
-        } else {
-            msgError = "No se pudo registrar el usuario."
-        }
-    }
-
-    fun iniciarSesionConGoogle(context: Context, webClientId: String = "") {
-        if (isBlocked) return
         viewModelScope.launch {
-            try {
-                val credentialManager = CredentialManager.create(context)
-                val googleIdOption = GetGoogleIdOption.Builder()
-                    .setFilterByAuthorizedAccounts(false)
-                    .setServerClientId(webClientId.ifBlank { "1234567890-example.apps.googleusercontent.com" })
-                    .setAutoSelectEnabled(false)
-                    .build()
+            val remoteResult = authRepository.autenticarRemoto(email, password)
+            val (ok, role) = if (remoteResult.first) remoteResult else authRepository.autenticar(email, password)
 
-                val request = GetCredentialRequest.Builder()
-                    .addCredentialOption(googleIdOption)
-                    .build()
-
-                val result = credentialManager.getCredential(context = context, request = request)
-                val credential = result.credential
-                if ((credential is CustomCredential) && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                    val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)
-                    val gEmail = googleIdTokenCredential.id
-                    val name = googleIdTokenCredential.displayName ?: ""
-                    onGoogleAuthSuccess(gEmail, name)
+            if (ok && role != null) {
+                failedAttempts = 0
+                rolActivo = role
+                profileDisplayName = authRepository.obtenerDisplayName(email)
+                profileAvatarUri = authRepository.obtenerAvatarUri(email)
+                if (rememberMe) {
+                    rememberedRole = role
+                    authRepository.guardarSesionRecordada(email, role)
                 } else {
-                    showGoogleFallbackPrompt = true
+                    authRepository.limpiarSesionRecordada()
                 }
-            } catch (e: GetCredentialException) {
-                e.printStackTrace()
-                showGoogleFallbackPrompt = true
-            } catch (e: Exception) {
-                e.printStackTrace()
-                showGoogleFallbackPrompt = true
+                refrescarUsuariosDesdeServidor()
+                loginSuccess = true
+            } else {
+                failedAttempts += 1
+                val msg = if (failedAttempts >= 3) {
+                    isBlocked = true
+                    "Demasiados intentos fallidos. Acceso bloqueado temporalmente."
+                } else {
+                    "Correo o contraseña incorrectos (intento $failedAttempts de 3)."
+                }
+                msgError = msg
+                errorMessage = msg
             }
         }
     }
 
-    fun onGoogleAuthSuccess(googleEmail: String, displayName: String = "") {
-        val trimmed = googleEmail.trim()
-        if (trimmed.isBlank() || !trimmed.contains("@")) {
-            msgError = "Correo de Google inválido."
+    fun registrarUsuario(defaultRole: String = "Vendedor") {
+        if (isBlocked) return
+        msgError = null
+        errorMessage = null
+        successMessage = null
+
+        val trimmedEmail = email.trim()
+        val trimmedPassword = password.trim()
+        val trimmedConfirm = confirmPassword.trim()
+
+        if (trimmedEmail.isBlank() || trimmedPassword.isBlank()) {
+            val msg = "Completa correo y contraseña."
+            msgError = msg
+            errorMessage = msg
             return
         }
-        email = trimmed
-        val defaultRole = "Vendedor"
-        rolActivo = authRepository.registrarOSignInGoogle(trimmed, displayName, defaultRole)
-        authRepository.guardarCredencialesGuardadas(trimmed, "", rememberMe)
-        loginSuccess = true
-        msgError = null
-        actualizarCuentasGoogle()
+
+        if (isRegisteringMode && trimmedPassword != trimmedConfirm) {
+            val msg = "Las contraseñas no coinciden."
+            msgError = msg
+            errorMessage = msg
+            return
+        }
+
+        val success = authRepository.registrarUsuario(trimmedEmail, trimmedPassword, defaultRole)
+        if (success) {
+            successMessage = "Cuenta creada correctamente. Ya puedes iniciar sesión."
+            password = ""
+            confirmPassword = ""
+            isRegisteringMode = false
+            viewModelScope.launch {
+                val remoteSaved = authRepository.registrarUsuarioRemoto(
+                    email = trimmedEmail,
+                    password = trimmedPassword,
+                    role = defaultRole
+                )
+                usuariosSincronizados = authRepository.sincronizarUsuariosDesdeApi()
+                if (!remoteSaved) {
+                    val warnMsg = "Cuenta creada localmente, pero no se pudo guardar en servidor."
+                    msgError = warnMsg
+                    errorMessage = warnMsg
+                }
+            }
+        } else {
+            val msg = "Ese correo ya está registrado o no es válido."
+            msgError = msg
+            errorMessage = msg
+        }
+    }
+
+    fun iniciarSesionConGoogle(@Suppress("UNUSED_PARAMETER") context: Context) {
+        showGoogleFallbackPrompt = true
     }
 
     fun dismissGoogleFallbackPrompt() {
         showGoogleFallbackPrompt = false
     }
 
-    var showForgotPasswordDialog by mutableStateOf(false)
-        private set
-    var forgotPasswordEmail by mutableStateOf("")
-    var forgotNewPassword by mutableStateOf("")
-    var forgotConfirmPassword by mutableStateOf("")
-    var forgotMessage by mutableStateOf<String?>(null)
-        private set
-    var forgotSuccess by mutableStateOf(false)
-        private set
+    fun onGoogleAuthSuccess(
+        googleEmail: String,
+        displayName: String = "",
+        defaultRole: String = "Vendedor"
+    ) {
+        val trimmed = googleEmail.trim()
+        if (trimmed.isBlank()) return
+
+        if (!googleAccounts.any { it.equals(trimmed, ignoreCase = true) }) {
+            googleAccounts = googleAccounts + trimmed
+        }
+
+        val resolvedRole = authRepository.registrarOSignInGoogle(trimmed, displayName, defaultRole)
+        email = trimmed
+        rolActivo = resolvedRole
+        profileDisplayName = displayName.ifBlank { authRepository.obtenerDisplayName(trimmed) }
+        profileAvatarUri = authRepository.obtenerAvatarUri(trimmed)
+        if (rememberMe) {
+            rememberedRole = resolvedRole
+            authRepository.guardarSesionRecordada(trimmed, resolvedRole)
+        }
+
+        viewModelScope.launch {
+            val remoteSaved = authRepository.registrarUsuarioRemoto(
+                email = trimmed,
+                password = "",
+                role = resolvedRole,
+                displayName = displayName,
+                isGoogle = true
+            )
+            usuariosSincronizados = authRepository.sincronizarUsuariosDesdeApi()
+            if (!remoteSaved) {
+                val warnMsg = "Inicio de sesión local con Google, pero sin registro remoto."
+                msgError = warnMsg
+                errorMessage = warnMsg
+            }
+        }
+
+        loginSuccess = true
+    }
 
     fun openForgotPasswordDialog() {
-        forgotPasswordEmail = email.ifBlank { "" }
+        forgotPasswordEmail = email
         forgotNewPassword = ""
         forgotConfirmPassword = ""
         forgotMessage = null
@@ -236,61 +263,137 @@ class LoginViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun restablecerContrasena() {
-        val trimmedEmail = forgotPasswordEmail.trim()
+        val targetEmail = forgotPasswordEmail.trim()
         val newPass = forgotNewPassword.trim()
         val confirmPass = forgotConfirmPassword.trim()
 
-        if (trimmedEmail.isBlank() || newPass.isBlank() || confirmPass.isBlank()) {
-            forgotMessage = "Por favor completa todos los campos."
+        if (targetEmail.isBlank() || newPass.isBlank() || confirmPass.isBlank()) {
+            forgotMessage = "Completa todos los campos."
+            forgotSuccess = false
             return
         }
-
-        if (!authRepository.userExists(trimmedEmail)) {
-            forgotMessage = "El correo no está registrado en el sistema."
-            return
-        }
-
         if (newPass != confirmPass) {
             forgotMessage = "Las contraseñas no coinciden."
+            forgotSuccess = false
             return
         }
 
-        if (newPass.length < 4) {
-            forgotMessage = "La contraseña debe tener al menos 4 caracteres."
-            return
-        }
-
-        val success = authRepository.actualizarPassword(trimmedEmail, newPass)
-        if (success) {
-            forgotMessage = "¡Contraseña actualizada exitosamente!"
-            forgotSuccess = true
-            if (email.trim().equals(trimmedEmail, ignoreCase = true)) {
-                password = newPass
+        viewModelScope.launch {
+            val localUpdated = authRepository.actualizarContrasenaLocal(targetEmail, newPass)
+            if (!localUpdated) {
+                forgotMessage = "No se pudo actualizar la contraseña local."
+                forgotSuccess = false
+                return@launch
             }
-        } else {
-            forgotMessage = "No se pudo restablecer la contraseña."
+
+            val remoteUpdated = authRepository.actualizarContrasenaRemota(targetEmail, newPass)
+            if (remoteUpdated) {
+                usuariosSincronizados = authRepository.sincronizarUsuariosDesdeApi()
+                forgotMessage = "Contraseña actualizada en el servidor y en el dispositivo."
+                forgotSuccess = true
+            } else {
+                forgotMessage = "Se guardó local, pero el servidor rechazó el cambio (revisa el endpoint o conexión)."
+                forgotSuccess = false
+            }
         }
     }
 
-    fun resetLoginState() {
-        loginSuccess = false
-        rolActivo = ""
-        intentosFallidos = 0
-        isBlocked = false
-        msgError = null
-        isRegisteringMode = false
+    fun cargarPerfilActual() {
+        profileDisplayName = authRepository.obtenerDisplayName(email)
+        profileAvatarUri = authRepository.obtenerAvatarUri(email)
+        profileMessage = null
+    }
 
-        val (savedEmail, savedPassword, savedRemember) = authRepository.obtenerCredencialesGuardadas()
-        if (savedRemember) {
-            email = savedEmail
-            password = savedPassword
-            rememberMe = true
-        } else {
-            email = ""
-            password = ""
-            confirmPassword = ""
-            rememberMe = false
+    fun guardarPerfil(newEmail: String, displayName: String, avatarUri: String? = null) {
+        val oldEmail = email.trim()
+        val cleanNewEmail = newEmail.trim()
+        val cleanDisplayName = displayName.trim()
+
+        if (oldEmail.isBlank()) {
+            profileMessage = "No hay sesión activa para actualizar perfil."
+            profileSuccess = false
+            return
         }
-        actualizarCuentasGoogle()
+        if (cleanNewEmail.isBlank() || !cleanNewEmail.contains("@")) {
+            profileMessage = "Ingresa un correo válido."
+            profileSuccess = false
+            return
+        }
+        if (cleanDisplayName.isBlank()) {
+            profileMessage = "El nombre para mostrar no puede estar vacío."
+            profileSuccess = false
+            return
+        }
+
+        viewModelScope.launch {
+            val localUpdated = authRepository.actualizarPerfilLocal(
+                currentEmail = oldEmail,
+                newEmail = cleanNewEmail,
+                displayName = cleanDisplayName,
+                avatarUri = avatarUri
+            )
+            if (!localUpdated) {
+                profileMessage = "No se pudo actualizar el perfil local."
+                profileSuccess = false
+                return@launch
+            }
+
+            email = cleanNewEmail
+            profileDisplayName = cleanDisplayName
+            if (avatarUri != null) profileAvatarUri = avatarUri
+
+            val remoteUpdated = authRepository.actualizarPerfilRemoto(
+                currentEmail = oldEmail,
+                newEmail = cleanNewEmail,
+                displayName = cleanDisplayName,
+                avatarUrl = avatarUri
+            )
+            if (remoteUpdated) {
+                usuariosSincronizados = authRepository.sincronizarUsuariosDesdeApi()
+                profileMessage = "Perfil actualizado correctamente."
+                profileSuccess = true
+            } else {
+                profileMessage = "Perfil actualizado localmente, pero no en servidor."
+                profileSuccess = true
+            }
+        }
+    }
+
+    fun obtenerUsuariosConRoles(): List<Pair<String, String>> =
+        usuariosSincronizados.ifEmpty { authRepository.obtenerUsuariosConRoles() }
+
+    fun asignarRolUsuario(targetEmail: String, newRole: String): Boolean {
+        val updated = authRepository.asignarRolUsuario(targetEmail, newRole)
+        if (updated && email.trim().equals(targetEmail.trim(), ignoreCase = true)) {
+            rolActivo = newRole
+            if (rememberMe) {
+                rememberedRole = newRole
+                authRepository.guardarSesionRecordada(email, newRole)
+            }
+        }
+        if (updated) {
+            viewModelScope.launch {
+                authRepository.asignarRolUsuarioRemoto(targetEmail, newRole)
+                usuariosSincronizados = authRepository.sincronizarUsuariosDesdeApi()
+            }
+        }
+        return updated
+    }
+
+    fun resetLoginState(clearRemembered: Boolean = false) {
+        if (clearRemembered) {
+            authRepository.limpiarSesionRecordada()
+            rememberMe = false
+            rememberedRole = ""
+            email = ""
+        }
+        password = ""
+        confirmPassword = ""
+        msgError = null
+        errorMessage = null
+        successMessage = null
+        profileMessage = null
+        profileSuccess = false
+        loginSuccess = false
     }
 }

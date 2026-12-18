@@ -12,35 +12,126 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.Delivery
 import com.example.data.model.Order
 import com.example.data.model.Sale
+import com.example.ui.components.BarChartCard
+import com.example.ui.components.ChartSlice
+import com.example.ui.components.DonutChartCard
 import com.example.ui.components.MetricCard
+import com.example.ui.theme.PrimaryBlue
+import com.example.ui.theme.StatusBlue
+import com.example.ui.theme.StatusGreen
+import com.example.ui.theme.StatusYellow
 import com.example.ui.utils.formatClp
 
 @Composable
 fun MetricsContent(
     role: String,
+    currentUserLabel: String = "",
     orders: List<Order>,
     deliveries: List<Delivery>,
     sales: List<Sale>
 ) {
-    val canSeeFinancials = role != "Repartidor" && role != "Operador"
+    val isDriver = role.equals("Repartidor", ignoreCase = true) ||
+            role.equals("Operador", ignoreCase = true)
+    val isSeller = role.equals("Vendedor", ignoreCase = true)
+    val canSeeFinancials = !isDriver
 
-    // Cálculo de Métricas de Pedidos
-    val totalOrders = orders.size
-    val completedOrders = orders.count { it.status.equals("Entregado", ignoreCase = true) }
-    val pendingOrders = orders.count { !it.status.equals("Entregado", ignoreCase = true) && !it.status.equals("Cancelado", ignoreCase = true) }
-    val highPriorityOrders = orders.count { it.priority.equals("Alta", ignoreCase = true) }
+    // Pedidos por estado
+    val activeOrders = orders.filter { !it.isArchived }
+    val pendingOrdersCount = activeOrders.count { it.status.equals("Pendiente", ignoreCase = true) }
+    val preparingOrdersCount = activeOrders.count { it.status.contains("prepar", ignoreCase = true) }
+    val shippingOrdersCount = activeOrders.count {
+        it.status.contains("despacho", ignoreCase = true) || it.status.contains("ruta", ignoreCase = true)
+    }
+    val deliveredOrdersCount = activeOrders.count { it.status.equals("Entregado", ignoreCase = true) }
+    val highPriorityOrders = activeOrders.count { it.priority.equals("Alta", ignoreCase = true) }
 
-    // Cálculo de Métricas de Entregas
-    val totalDeliveries = deliveries.size
-    val completedDeliveries = deliveries.count { it.status.equals("Entregado", ignoreCase = true) }
-    val inRouteDeliveries = deliveries.count { it.status.equals("En ruta", ignoreCase = true) }
-    val pendingDeliveries = deliveries.count { it.status.equals("Pendiente", ignoreCase = true) }
+    // Entregas por estado
+    val activeDeliveries = deliveries.filter { !it.isArchived && !it.status.equals("Cancelado", ignoreCase = true) }
+    val totalDeliveries = activeDeliveries.size
+    val completedDeliveries = activeDeliveries.count { it.status.equals("Entregado", ignoreCase = true) }
+    val inRouteDeliveries = activeDeliveries.count { it.status.contains("ruta", ignoreCase = true) }
+    val pendingDeliveries = activeDeliveries.count { it.status.equals("Pendiente", ignoreCase = true) }
     val deliveryRate = if (totalDeliveries > 0) (completedDeliveries.toFloat() / totalDeliveries) else 0f
 
-    // Cálculo de Métricas Financieras
-    val totalRevenue = sales.sumOf { it.amount }
-    val totalSalesCount = sales.size
+    // Ventas filtradas si es Vendedor (si no hay match por nombre/correo, muestra todas para no dejar vacío)
+    val scopedSales = if (isSeller && currentUserLabel.isNotBlank()) {
+        val filtered = sales.filter {
+            it.seller.contains(currentUserLabel.substringBefore("@"), ignoreCase = true)
+        }
+        filtered.ifEmpty { sales }
+    } else {
+        sales
+    }
+
+    // Métricas financieras
+    val totalRevenue = scopedSales.sumOf { it.amount }
+    val totalSalesCount = scopedSales.size
     val averageTicket = if (totalSalesCount > 0) totalRevenue / totalSalesCount else 0
+
+    // Gráfico de Barras Temporal: Ingresos por día ($ CLP)
+    val dailyRevenueSlices = scopedSales
+        .groupBy { it.date.ifBlank { "Sin fecha" } }
+        .entries
+        .sortedBy { it.key }
+        .takeLast(7)
+        .mapIndexed { idx, (day, list) ->
+            val palette = listOf(PrimaryBlue, StatusBlue, StatusGreen, StatusYellow)
+            ChartSlice(
+                label = day.take(6),
+                value = list.sumOf { it.amount }.toFloat(),
+                color = palette[idx % palette.size]
+            )
+        }
+
+    // Gráfico de Barras Temporal para Repartidor: Entregas completadas por día
+    val scopedDeliveries = if (isDriver && currentUserLabel.isNotBlank()) {
+        val filtered = activeDeliveries.filter {
+            it.driver.contains(currentUserLabel.substringBefore("@"), ignoreCase = true)
+        }
+        filtered.ifEmpty { activeDeliveries }
+    } else {
+        activeDeliveries
+    }
+
+    val dailyCompletedDeliveriesSlices = scopedDeliveries
+        .filter { it.status.equals("Entregado", ignoreCase = true) }
+        .groupBy { it.scheduledTime.ifBlank { "Hoy" } }
+        .entries
+        .sortedBy { it.key }
+        .takeLast(7)
+        .mapIndexed { idx, (day, list) ->
+            val palette = listOf(StatusGreen, StatusBlue, PrimaryBlue, StatusYellow)
+            ChartSlice(
+                label = day.take(6),
+                value = list.size.toFloat(),
+                color = palette[idx % palette.size]
+            )
+        }
+
+    val orderChartItems = listOf(
+        ChartSlice("Pend.", pendingOrdersCount.toFloat(), StatusYellow),
+        ChartSlice("Prep.", preparingOrdersCount.toFloat(), PrimaryBlue),
+        ChartSlice("Desp.", shippingOrdersCount.toFloat(), StatusBlue),
+        ChartSlice("Entreg.", deliveredOrdersCount.toFloat(), StatusGreen)
+    )
+
+    val deliveryChartSlices = listOf(
+        ChartSlice("Pendientes", pendingDeliveries.toFloat(), StatusYellow),
+        ChartSlice("En ruta", inRouteDeliveries.toFloat(), StatusBlue),
+        ChartSlice("Entregadas", completedDeliveries.toFloat(), StatusGreen)
+    )
+
+    val salesBySellerSlices = scopedSales
+        .groupBy { it.seller }
+        .entries
+        .mapIndexed { idx, entry ->
+            val palette = listOf(PrimaryBlue, StatusGreen, StatusBlue, StatusYellow)
+            ChartSlice(
+                label = entry.key.substringBefore(" "),
+                value = entry.value.sumOf { it.amount }.toFloat(),
+                color = palette[idx % palette.size]
+            )
+        }
 
     Column(
         modifier = Modifier
@@ -49,7 +140,6 @@ fun MetricsContent(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Banner de Encabezado
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
             modifier = Modifier.fillMaxWidth()
@@ -66,7 +156,7 @@ fun MetricsContent(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    "Panel de indicadores clave de gestión logística y operacional.",
+                    "Visualización gráfica de estados operativos, entregas y ventas.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
@@ -78,38 +168,71 @@ fun MetricsContent(
             }
         }
 
-        // Métricas Financieras / Comercial (Solo para perfiles con acceso comercial)
+        // KPI superiores siempre visibles
         if (canSeeFinancials) {
             Text("Indicadores Comerciales", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard("Ingresos Totales", formatClp(totalRevenue), Modifier.weight(1f))
                 MetricCard("Ticket Promedio", formatClp(averageTicket), Modifier.weight(1f))
+                MetricCard("Despachos", totalDeliveries.toString(), Modifier.weight(1f))
             }
+
+            if (dailyRevenueSlices.isNotEmpty()) {
+                BarChartCard(
+                    title = if (isSeller) "Mis Ventas Diarias" else "Ingresos Temporales por Día",
+                    subtitle = if (isSeller) {
+                        "Curva diaria de ventas alcanzadas ($ CLP)"
+                    } else {
+                        "Tendencia global de ingresos por fecha ($ CLP)"
+                    },
+                    items = dailyRevenueSlices,
+                    valueFormatter = { formatClp(it.toInt()) }
+                )
+            }
+
+            if (!isSeller && salesBySellerSlices.isNotEmpty()) {
+                BarChartCard(
+                    title = "Ventas por Vendedor",
+                    subtitle = "Comparativa de montos generados en CLP",
+                    items = salesBySellerSlices,
+                    valueFormatter = { formatClp(it.toInt()) }
+                )
+            }
+        } else {
+            Text("Indicadores de Reparto", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricCard("Completadas", completedDeliveries.toString(), Modifier.weight(1f))
+                MetricCard("En Ruta", inRouteDeliveries.toString(), Modifier.weight(1f))
+                MetricCard("Total Despachos", totalDeliveries.toString(), Modifier.weight(1f))
+            }
+
+            BarChartCard(
+                title = "Entregas Completadas por Día",
+                subtitle = "Rendimiento diario de despachos finalizados",
+                items = dailyCompletedDeliveriesSlices,
+                valueFormatter = { "${it.toInt()}" }
+            )
         }
 
-        // Métricas de Pedidos
         Text("Indicadores de Pedidos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MetricCard("Total Pedidos", totalOrders.toString(), Modifier.weight(1f))
-            MetricCard("Pendientes", pendingOrders.toString(), Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MetricCard("Completados", completedOrders.toString(), Modifier.weight(1f))
+            MetricCard("Total Pedidos", activeOrders.size.toString(), Modifier.weight(1f))
             MetricCard("Prioridad Alta", highPriorityOrders.toString(), Modifier.weight(1f))
         }
 
-        // Métricas de Entregas y Logística
-        Text("Rendimiento de Entregas", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MetricCard("Total Entregas", totalDeliveries.toString(), Modifier.weight(1f))
-            MetricCard("En Ruta", inRouteDeliveries.toString(), Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MetricCard("Entregadas", completedDeliveries.toString(), Modifier.weight(1f))
-            MetricCard("Pendientes", pendingDeliveries.toString(), Modifier.weight(1f))
-        }
+        BarChartCard(
+            title = "Pedidos por Estado",
+            subtitle = "Distribución actual del flujo de pedidos",
+            items = orderChartItems
+        )
 
-        // Cumplimiento Logístico
+        Text("Rendimiento de Entregas", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        DonutChartCard(
+            title = "Distribución de Entregas",
+            subtitle = "Proporción entre pendientes, en ruta y entregadas",
+            slices = deliveryChartSlices
+        )
+
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -118,7 +241,11 @@ fun MetricsContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Tasa de Cumplimiento de Entregas", fontWeight = FontWeight.SemiBold)
-                    Text("${(deliveryRate * 100).toInt()}%", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "${(deliveryRate * 100).toInt()}%",
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
                 LinearProgressIndicator(
                     progress = { deliveryRate },
@@ -128,20 +255,6 @@ fun MetricsContent(
                     "$completedDeliveries de $totalDeliveries entregas completadas exitosamente",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        // Resumen Operativo
-        Card(
-            Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Resumen Operativo", fontWeight = FontWeight.SemiBold)
-                Text(
-                    "Las métricas se actualizan automáticamente según las operaciones registradas en terreno.",
-                    style = MaterialTheme.typography.bodyMedium
                 )
             }
         }

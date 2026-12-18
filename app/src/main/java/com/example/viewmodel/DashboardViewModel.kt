@@ -1,6 +1,9 @@
 package com.example.viewmodel
 
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.Client
@@ -11,13 +14,9 @@ import com.example.data.model.Product
 import com.example.data.model.Sale
 import com.example.data.repository.OperationsRepository
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 
 class DashboardViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = OperationsRepository(application)
@@ -44,7 +43,9 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     var message by mutableStateOf<String?>(null)
         private set
 
-    init { sincronizar() }
+    init {
+        sincronizar()
+    }
 
     fun sincronizar() {
         if (syncing) return
@@ -54,8 +55,11 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             products = repository.products
             clients = repository.clients
             syncing = false
-            //  se ejecutó una simulación local exitosa si no hay API
-            message = if (apiConnected) "Información sincronizada con la API." else "Sincronización simulada localmente (Modo Demostración)."
+            message = if (apiConnected) {
+                "Información sincronizada con Argentos (NeonDB)."
+            } else {
+                "Sincronización local activa (sin conexión con la API)."
+            }
         }
     }
 
@@ -66,10 +70,26 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         }
         viewModelScope.launch {
             val newOrder = repository.createOrder(cliente, producto, cantidad, prioridad)
-            message = "Pedido registrado y guardado localmente."
-            if (apiConnected) {
-                repository.syncCreatedOrder(newOrder)
+            val synced = repository.syncCreatedOrder(newOrder)
+            message = if (synced) {
+                "Pedido ${newOrder.id} registrado y sincronizado."
+            } else {
+                "Pedido ${newOrder.id} guardado localmente (pendiente de sincronizar)."
             }
+        }
+    }
+
+    fun actualizarPrioridadPedido(orderId: String, nuevaPrioridad: String) {
+        viewModelScope.launch {
+            repository.updateOrderPriorityLocal(orderId, nuevaPrioridad)
+            message = "Prioridad de $orderId actualizada a $nuevaPrioridad."
+        }
+    }
+
+    fun asignarDespachoEntrega(deliveryId: String, repartidor: String, horario: String) {
+        viewModelScope.launch {
+            repository.assignDeliveryDispatchLocal(deliveryId, repartidor, horario)
+            message = "Despacho asignado a $repartidor ($horario)."
         }
     }
 
@@ -77,9 +97,11 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val updated = repository.updateDeliveryStatusLocal(deliveryId, nuevoEstado)
             if (updated) {
-                message = "Estado actualizado localmente."
-                if (apiConnected) {
-                    repository.syncDeliveryStatus(deliveryId, nuevoEstado)
+                val synced = repository.syncDeliveryStatus(deliveryId, nuevoEstado)
+                message = if (synced) {
+                    "Estado de $deliveryId actualizado y sincronizado."
+                } else {
+                    "Estado de $deliveryId actualizado localmente."
                 }
             }
         }
@@ -99,5 +121,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun dismissMessage() { message = null }
+    fun dismissMessage() {
+        message = null
+    }
 }

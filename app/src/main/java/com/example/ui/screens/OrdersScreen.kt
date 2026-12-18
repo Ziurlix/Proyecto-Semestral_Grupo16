@@ -25,9 +25,12 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OrdersContent(
-    orders: List<Order>, 
-    canCreate: Boolean, 
-    onCreate: () -> Unit, 
+    orders: List<Order>,
+    canCreate: Boolean,
+    canManageOrder: Boolean = false,
+    onCreate: () -> Unit,
+    onUpdateStatus: ((String, String) -> Unit)? = null,
+    onUpdatePriority: ((String, String) -> Unit)? = null,
     onDelete: (String) -> Unit,
     isHistory: Boolean = false
 ) {
@@ -69,14 +72,14 @@ fun OrdersContent(
         Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
-                    Text(if (isHistory) "Historial de Pedidos" else "Gestión de pedidos", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text("${filteredOrders.size} pedidos mostrados", style = MaterialTheme.typography.bodySmall)
+                    Text(if (isHistory) "Historial de Pedidos" else "Gestión Comercial de Pedidos", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("${filteredOrders.size} órdenes registradas", style = MaterialTheme.typography.bodySmall)
                 }
                 if (isHistory) {
                     Row {
                         if (selectedDateString != null || selectedMonthFilter != "Todos") {
-                            IconButton(onClick = { 
-                                selectedDateMillis = null 
+                            IconButton(onClick = {
+                                selectedDateMillis = null
                                 selectedMonthFilter = "Todos"
                             }) { Icon(Icons.Default.Clear, "Limpiar filtro fecha") }
                         }
@@ -84,8 +87,7 @@ fun OrdersContent(
                     }
                 }
             }
-            
-            // Filtros de Estado
+
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -99,7 +101,6 @@ fun OrdersContent(
                 }
             }
 
-            // Filtros de Mes (solo para historial)
             if (isHistory) {
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -108,7 +109,7 @@ fun OrdersContent(
                     availableMonths.forEach { month ->
                         FilterChip(
                             selected = selectedMonthFilter == month && selectedDateMillis == null,
-                            onClick = { 
+                            onClick = {
                                 selectedMonthFilter = month
                                 selectedDateMillis = null
                             },
@@ -120,15 +121,21 @@ fun OrdersContent(
                     Text("Filtrando por día: $selectedDateString", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 }
             }
-            
+
             if (filteredOrders.isEmpty()) EmptyStateView("No hay pedidos para los filtros seleccionados.")
-            else LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) { 
-                items(filteredOrders, key = { it.id }) { 
-                    OrderCard(order = it, onDelete = if (!isHistory) { { onDelete(it.id) } } else null) 
-                } 
+            else LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(filteredOrders, key = { it.id }) {
+                    OrderCard(
+                        order = it,
+                        canManageOrder = canManageOrder && !isHistory,
+                        onUpdateStatus = onUpdateStatus,
+                        onUpdatePriority = onUpdatePriority,
+                        onDelete = if (!isHistory) { { onDelete(it.id) } } else null
+                    )
+                }
             }
         }
-        
+
         if (canCreate && !isHistory) {
             FloatingActionButton(
                 onClick = onCreate,
@@ -145,9 +152,9 @@ fun OrdersContent(
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
-                TextButton(onClick = { 
+                TextButton(onClick = {
                     selectedDateMillis = datePickerState.selectedDateMillis
-                    showDatePicker = false 
+                    showDatePicker = false
                 }) { Text("Aplicar") }
             },
             dismissButton = {

@@ -1,140 +1,136 @@
 package com.example.data.remote
 
 import com.example.appworkchat_grupo16.BuildConfig
-import okhttp3.OkHttpClient
+import okhttp3.ResponseBody
 import retrofit2.Retrofit
-import java.util.concurrent.TimeUnit
+import retrofit2.Response
 import retrofit2.converter.gson.GsonConverterFactory
-import retrofit2.http.Body
-import retrofit2.http.GET
-import retrofit2.http.PUT
-import retrofit2.http.Path
-import retrofit2.http.POST
+import retrofit2.http.*
 
-/** Contrato esperado para la API REST de prueba del Dashboard. */
-interface ApiService {
-    @GET("api/v1/products")
-    suspend fun getProducts(): List<ProductDto>
-
-    @GET("api/v1/clients")
-    suspend fun getClients(): List<ClientDto>
-
-    @GET("api/v1/orders")
-    suspend fun getOrders(): List<OrderDto>
-
-    @POST("api/v1/orders")
-    suspend fun createOrder(@Body request: CreateOrderRequest): OrderDto
-
-    @GET("api/v1/deliveries")
-    suspend fun getDeliveries(): List<DeliveryDto>
-
-    @GET("api/v1/sales")
-    suspend fun getSales(): List<SaleDto>
-
-    @GET("api/v1/routes")
-    suspend fun getRoutes(): List<RouteDto>
-
-    @GET("api/v1/indicators")
-    suspend fun getIndicators(): IndicatorsDto
-
-    @PUT("api/v1/deliveries/{id}/status")
-    suspend fun updateDeliveryStatus(
-        @Path("id") id: String,
-        @Body request: DeliveryStatusRequest
-    ): DeliveryDto
-}
-
-data class ProductDto(
-    val id: Int = 0,
-    val name: String = "",
-    val category: String = "",
-    val price: Int = 0,
-    val stock: Int = 0
+data class RemoteUser(
+    val email: String,
+    val role: String,
+    val display_name: String = "",
+    val is_google: Boolean = false
 )
 
-data class CreateOrderRequest(
+data class LoginRequest(val email: String, val password: String)
+
+data class ResetPasswordRequest(
+    val email: String,
+    val new_password: String
+)
+
+
+data class RoleUpdateRequest(val email: String, val role: String)
+data class PriorityUpdateRequest(val priority: String)
+data class DispatchUpdateRequest(
+    val driver: String? = null,
+    val scheduled_time: String? = null,
+    val status: String? = null
+)
+
+data class RemoteOrder(
     val id: String,
-    val clientName: String,
-    val productName: String,
+    val client_name: String,
+    val product_name: String,
     val quantity: Int,
+    val total: Double,
     val priority: String,
     val status: String,
     val date: String
 )
 
-data class ClientDto(
-    val id: Int = 0,
-    val name: String = "",
-    val company: String = "",
-    val phone: String = "",
-    val address: String = ""
+data class RemoteDelivery(
+    val id: String,
+    val order_id: String,
+    val recipient: String,
+    val address: String,
+    val driver: String,
+    val status: String,
+    val scheduled_time: String
 )
 
-data class OrderDto(
-    val id: String = "",
-    val clientName: String = "",
-    val productName: String = "",
-    val quantity: Int = 1,
-    val priority: String = "Normal",
-    val status: String = "Pendiente",
-    val date: String = ""
-)
+interface ArgentosApiService {
+    @GET("api/v1/users")
+    suspend fun getUsers(): List<RemoteUser>
 
-data class DeliveryDto(
-    val id: String = "",
-    val orderId: String = "",
-    val recipient: String = "",
-    val address: String = "",
-    val driver: String = "",
-    val status: String = "Pendiente",
-    val scheduledTime: String = ""
-)
+    @POST("api/v1/users/register")
+    suspend fun registerUser(@Body body: Map<String, @JvmSuppressWildcards Any>): RemoteUser
 
-data class SaleDto(
-    val id: String = "",
-    val orderId: String = "",
-    val amount: Int = 0,
-    val date: String = "",
-    val seller: String = ""
-)
+    @POST("api/v1/auth/register")
+    suspend fun registerUserAuth(@Body body: Map<String, @JvmSuppressWildcards Any>): RemoteUser
 
-data class RouteDto(
-    val id: String = "",
-    val name: String = "",
-    val zone: String = "",
-    val driver: String = "",
-    val status: String = "",
-    val deliveriesCount: Int = 0
-)
+    @POST("api/v1/auth/login")
+    suspend fun login(@Body body: LoginRequest): RemoteUser
 
-data class IndicatorsDto(
-    val salesAmount: Int = 0,
-    val goalCompletionPercent: Int = 0,
-    val pendingOrders: Int = 0,
-    val completedDeliveries: Int = 0
-)
+    // Dentro de ArgentosApiService:
+    @POST("api/v1/auth/reset-password")
+    suspend fun resetPassword(@Body body: ResetPasswordRequest): Response<ResponseBody>
 
-data class DeliveryStatusRequest(val status: String)
+    @PUT("api/v1/users/role")
+    suspend fun updateUserRole(@Body body: RoleUpdateRequest): RemoteUser
+
+    @PATCH("api/v1/users/password")
+    suspend fun updateUserPasswordPatchUsers(@Body body: Map<String, String>): Response<ResponseBody>
+
+    @PUT("api/v1/users/password")
+    suspend fun updateUserPasswordPutUsers(@Body body: Map<String, String>): Response<ResponseBody>
+
+    @PATCH("api/v1/auth/password")
+    suspend fun updateUserPasswordPatchAuth(@Body body: Map<String, String>): Response<ResponseBody>
+
+    @PUT("api/v1/auth/password")
+    suspend fun updateUserPasswordPutAuth(@Body body: Map<String, String>): Response<ResponseBody>
+
+    @PATCH("api/v1/users/profile")
+    suspend fun updateUserProfilePatchUsersProfile(@Body body: Map<String, String>): Response<ResponseBody>
+
+    @PUT("api/v1/users/profile")
+    suspend fun updateUserProfilePutUsersProfile(@Body body: Map<String, String>): Response<ResponseBody>
+
+    @PATCH("api/v1/users")
+    suspend fun updateUserProfilePatchUsers(@Body body: Map<String, String>): Response<ResponseBody>
+
+    @PUT("api/v1/users")
+    suspend fun updateUserProfilePutUsers(@Body body: Map<String, String>): Response<ResponseBody>
+
+    @GET("api/v1/orders")
+    suspend fun getOrders(): List<RemoteOrder>
+
+    @POST("api/v1/orders")
+    suspend fun createOrder(@Body order: RemoteOrder): RemoteOrder
+
+    @PATCH("api/v1/orders/{id}/priority")
+    suspend fun updateOrderPriority(
+        @Path("id") id: String,
+        @Body body: PriorityUpdateRequest
+    ): RemoteOrder
+
+    @DELETE("api/v1/orders/{id}")
+    suspend fun deleteOrder(@Path("id") id: String)
+
+    @GET("api/v1/deliveries")
+    suspend fun getDeliveries(): List<RemoteDelivery>
+
+    @PATCH("api/v1/deliveries/{id}/dispatch")
+    suspend fun updateDeliveryDispatch(
+        @Path("id") id: String,
+        @Body body: DispatchUpdateRequest
+    ): RemoteDelivery
+}
 
 object RetrofitClient {
-    // Cambiar API_BASE_URL por la URL entregada por el docente o por el backend del equipo.
-    // La URL debe terminar en '/'. El valor por defecto permite abrir la app en modo demostración.
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(4, TimeUnit.SECONDS)
-        .readTimeout(5, TimeUnit.SECONDS)
-        .callTimeout(8, TimeUnit.SECONDS)
-        .build()
-    @Volatile private var instance: ApiService? = null
+    private val baseUrl: String by lazy {
+        val configured = BuildConfig.API_BASE_URL.trim()
+        if (configured.endsWith("/")) configured else "$configured/"
+    }
 
-    fun create(baseUrl: String = BuildConfig.API_BASE_URL): ApiService {
-        return instance ?: synchronized(this) {
-            instance ?: Retrofit.Builder()
-                .baseUrl(if (baseUrl.endsWith('/')) baseUrl else "$baseUrl/")
-                .client(httpClient)
-                .addConverterFactory(GsonConverterFactory.create())
-                .build()
-                .create(ApiService::class.java)
-                .also { instance = it }
-        }
+    val api: ArgentosApiService by lazy {
+        Retrofit.Builder()
+            .baseUrl(baseUrl)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(ArgentosApiService::class.java)
     }
 }
