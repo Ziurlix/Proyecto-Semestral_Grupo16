@@ -11,7 +11,7 @@
 - **Integrantes:** Alejandro Manquilaf y Vicente Pino (Grupo 16)
 - **Repositorio GitHub:** [https://github.com/Ziurlix/Proyecto-Semestral_Grupo16](https://github.com/Ziurlix/Proyecto-Semestral_Grupo16)
 - **Rama Principal:** `main`
-- **Versión de la App:** `1.1.0` (versionCode = 2)
+- **Versión de la App:** `2.0.0` (versionCode = 2)
 
 ---
 
