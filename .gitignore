@@ -15,4 +15,6 @@
 .externalNativeBuild
 .cxx
 local.properties
+node_modules/
+argentos-api/node_modules/
 
